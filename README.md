@@ -352,66 +352,46 @@ docker compose up --build
 
 ### 界面
 
-**初始状态**：一个输入框，除了 Python 依赖不需要任何外部服务。
+下面是**真实生产界面**（数据已脱敏：客户名、内网地址、文档截图均替换或模糊）。
 
-![初始界面](docs/images/demo-01-empty.png)
+**登录页**：账号密码登录，每个账号看到自己的知识库。
 
-**流式输出中**：注意顶部的引用标签已经出现，正文在逐字生成。
-阶段状态（「正在检索…」→「正在生成回答…」）也是通过 SSE 推的。
+![登录页](docs/images/prod-01-login.png)
 
-![流式输出](docs/images/demo-02-streaming.png)
+**入口选择**：进入后先选「知识库」或「模拟答辩」，入口权限由管理员控制。
 
-**回答完成**：顶部是命中的来源文件，正文按文档分段展开，末尾列出全部引用来源。
-真实系统里每个来源可点击直达原文片段。
+![入口选择](docs/images/prod-02-entry.png)
 
-![回答完成](docs/images/demo-03-answer.png)
+**多知识库侧栏**：左侧按项目组织知识库，标注就绪状态和创建人；
+右上角显示当前模型、可以写内容 / 添加文件 / 进入模拟答辩。
 
-**并发超限**：同时提问超过准入上限时立即返回 429，而不是让所有人一起变慢。
-响应体带 `Retry-After`，前端据此显示倒计时。
+![知识库列表](docs/images/prod-03-ask-empty.png)
 
-![并发限流](docs/images/demo-04-concurrency.png)
+**提问后自动拆解子问题**：模糊或复合问题会被拆成多个子查询并行检索，
+界面上能看到拆解结果，也可以随时停止。
 
-### 四个截图对应的设计
+![问题拆解与检索](docs/images/prod-04-streaming.png)
+
+**回答 + 引用角标**：正文里每个事实后面带编号角标，末尾汇总全部引用；
+可以换回答、走联网搜索兜底、或让大模型用自己的知识回答。
+
+![回答与引用](docs/images/prod-05-answer.png)
+
+**点开引用回到原文**：每个引用给出文档路径、页码、正文摘要和文档内截图，
+能确认答案到底出自哪一段。（截图为脱敏做了模糊处理）
+
+![引用原文](docs/images/prod-06-cite.png)
+
+### 这些界面分别对应什么设计
 
 | 现象 | 对应设计 |
 |---|---|
-| 答案逐字出现，不是等完才显示 | `async def` 端点 + `httpx.AsyncClient` + 异步生成器，SSE 不占线程池 |
-| 回答上方有引用标签、下方有来源列表 | 检索结果作为 `sources` 事件推给前端 |
-| 并发超限时返回 `429 {"ok":false,"msg":"系统繁忙…"}` | 全局并发信号量 + `Retry-After: 5` |
-| 换检索后端不用改前端 | BFF 只依赖 `retrieval` / `chat/stream` 两个接口（适配层） |
-
-> **假 RAG 只是关键词打分 + 模板拼接，不代表真实回答质量。**
-> 真实效果（引用精度、并发数据）见 [`docs/optimization.md`](docs/optimization.md) 与
-> [`docs/evaluation.md`](docs/evaluation.md)。
->
-> 已验证：`/api/health` → `{"ok":true,"rag":{"ok":true,"documents":5,"chunks":5}}`，
-> 提问返回 200 且带 4 条引用。
-
-## 仓库导航
-
-| 路径 | 内容 |
-|---|---|
-| `docs/fde-playbook.md` | FDE 全流程：发现 → 定义 → 设计 → 原型 → 验证 → 上线 → 运维 → 推广 → 演进 |
-| `docs/case-study.md` | 需求、约束、现状架构、压测基线、SLO |
-| `docs/selection.md` | 企业 RAG 技术选型与决策依据 |
-| `docs/architecture.md` | 目标架构、数据模型、权限、增量索引、回滚 |
-| `docs/evaluation.md` | PoC 步骤、验收标准、评测与压测方法 |
-| `docs/deployment.md` | 服务器规格、Nginx/SSE、安全、监控、备份、故障手册 |
-| `docs/adoption.md` | 试点、培训、反馈闭环、交接 |
-| `docs/optimization.md` | 准入控制、异步 SSE、倒排索引、mmap、重排取舍、多用户压测 |
-| `docs/technical-notes.md` | 并发/GIL/重排/Nginx/Linux 迁移与工程化经验 |
-| `docs/learning-roadmap.md` | 12 周 FDE 学习计划与作品集建议 |
-| `docs/poc/` | 验收清单、Nginx 配置、环境模板、WSL2 + Docker 指南 |
-| `tools/local_dev/` | 可运行的异步 BFF + 假 RAG Demo |
-| `tools/mock_llm.py` | 压测用的 Anthropic 兼容假 LLM |
-
-## 不包含的内容
-
-- 生产源码、客户文档、密钥、内网地址、真实截图；
-- 私有 RAGFlow 集成与业务定制模块；
-- 真实客户数据或可识别信息。
-
-检索后端适配约定见 `docs/architecture.md`；生产实现位于私有仓库。
+| 回答逐字出现，不是等完才显示 | `async def` 端点 + `httpx.AsyncClient` + 异步生成器，SSE 不占线程池 |
+| 提问后先显示「已拆解为 N 个子问题」 | 查询规划：复合问题拆开并行检索，再合并去重统一重排 |
+| 正文带编号角标、末尾汇总引用 | 引用是一等公民：角标 ↔ 原文片段双向定位 |
+| 点引用能看到文档路径 + 页码 + 原文截图 | 索引阶段保留文档内位置和图片，不只是一段裸文本 |
+| 超同时上限时返回 `429` + `Retry-After` | 全局准入控制，宁可明确拒绝，不让人干等到超时 |
+| 左侧按项目分库、标注创建人 | 权限在服务端校验：不同账号看到不同知识库 |
 
 ---
 
